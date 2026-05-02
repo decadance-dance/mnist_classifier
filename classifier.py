@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-import joblib
 import numpy as np
 import torch
 import torch.nn as nn
+from sklearn.ensemble import RandomForestClassifier as SklearnRF
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -22,7 +22,6 @@ class DigitClassificationInterface(ABC):
     def train(self, *args, **kwargs) -> None:
         raise NotImplementedError(
             "Training is not implemented in DigitClassifier. "
-            "Use train_models.py to train and save model weights."
         )
 
 
@@ -59,19 +58,15 @@ class CNNClassifier(DigitClassificationInterface):
 
     Parameters
     ----------
-    model_path : str
-        Path to a ``torch.save``-d state-dict file (produced by train_models.py).
     device : str, optional
         ``"cuda"`` or ``"cpu"``. Defaults to CUDA when available.
     """
 
-    def __init__(self, model_path: str = "models/cnn.pt", device: str | None = None) -> None:
+    def __init__(self, device: str | None = None) -> None:
         self._device = torch.device(
             device if device else ("cuda" if torch.cuda.is_available() else "cpu")
         )
         self._net = _LeNet().to(self._device)
-        state = torch.load(model_path, map_location=self._device, weights_only=True)
-        self._net.load_state_dict(state)
         self._net.eval()
 
     def predict(self, image: np.ndarray) -> int:
@@ -100,16 +95,14 @@ class CNNClassifier(DigitClassificationInterface):
 class RandomForestClassifier(DigitClassificationInterface):
     """
     Random-Forest MNIST classifier backed by scikit-learn.
-
-    Parameters
-    ----------
-    model_path : str
-        Path to a ``joblib``-serialised ``sklearn.ensemble.RandomForestClassifier``
-        (produced by train_models.py).
     """
 
-    def __init__(self, model_path: str = "models/rf.pkl") -> None:
-        self._model = joblib.load(model_path)
+    def __init__(self) -> None:
+        self._model = SklearnRF(n_jobs=-1, random_state=42, verbose=1)
+        # WORKAROUND: Fake-fit with dummy data to use the untrained model.
+        X = np.random.rand(10, 784)
+        y = np.random.randint(0, 10, size=10)
+        self._model.fit(X, y)
 
     def predict(self, image: np.ndarray) -> int:
         """
@@ -193,7 +186,6 @@ class DigitClassifier:
         Backend to use.
     **kwargs
         Forwarded verbatim to the selected backend's ``__init__``.
-        E.g. ``model_path="models/cnn.pt"`` for CNN/RF backends.
 
     Examples
     --------
@@ -223,7 +215,6 @@ class DigitClassifier:
     def train(self, *args, **kwargs) -> None:
         raise NotImplementedError(
             "DigitClassifier does not implement training. "
-            "Run train_models.py to produce pre-trained model files."
         )
 
     def predict(self, image: np.ndarray) -> int:
